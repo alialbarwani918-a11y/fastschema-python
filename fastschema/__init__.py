@@ -64,28 +64,29 @@ class FastSchema:
             name = sorted(unknown, key=str)[0]
             raise ValueError(f"unsupported schema keyword {name!r} at {path!r}")
 
-        schema_type = schema.get("type")
-        if schema_type is not None:
+        if "type" in schema:
+            schema_type = schema["type"]
             types = schema_type if isinstance(schema_type, list) else [schema_type]
             if not types or any(not isinstance(item, str) or item not in _TYPES for item in types):
                 raise ValueError(f"invalid type at {path!r}")
 
-        required = schema.get("required", ())
+        required = schema.get("required", [])
         if not isinstance(required, list) or any(not isinstance(name, str) for name in required):
             raise TypeError(f"required at {path!r} must be a list of strings")
 
-        enum = schema.get("enum")
-        if enum is not None and (not isinstance(enum, list) or not enum):
+        if "enum" in schema and (not isinstance(schema["enum"], list) or not schema["enum"]):
             raise TypeError(f"enum at {path!r} must be a non-empty list")
 
         for keyword in _LENGTH_BOUNDS:
-            bound = schema.get(keyword)
-            if bound is not None and (not isinstance(bound, int) or isinstance(bound, bool) or bound < 0):
-                raise TypeError(f"{keyword} at {path!r} must be a non-negative integer")
+            if keyword in schema:
+                bound = schema[keyword]
+                if not isinstance(bound, int) or isinstance(bound, bool) or bound < 0:
+                    raise TypeError(f"{keyword} at {path!r} must be a non-negative integer")
         for keyword in _NUMBER_BOUNDS:
-            bound = schema.get(keyword)
-            if bound is not None and (not isinstance(bound, (int, float)) or isinstance(bound, bool) or not math.isfinite(bound)):
-                raise TypeError(f"{keyword} at {path!r} must be a finite number")
+            if keyword in schema:
+                bound = schema[keyword]
+                if not isinstance(bound, (int, float)) or isinstance(bound, bool) or not math.isfinite(bound):
+                    raise TypeError(f"{keyword} at {path!r} must be a finite number")
 
         props = schema.get("properties", {})
         if not isinstance(props, Mapping):
@@ -102,8 +103,8 @@ class FastSchema:
         if not isinstance(additional, bool):
             self._check_schema(additional, path + ("additionalProperties",))
 
-        pattern = schema.get("pattern")
-        if pattern is not None:
+        if "pattern" in schema:
+            pattern = schema["pattern"]
             if not isinstance(pattern, str):
                 raise TypeError(f"pattern at {path!r} must be a string")
             try:
@@ -112,8 +113,8 @@ class FastSchema:
                 raise ValueError(f"invalid pattern at {path!r}: {error}") from error
 
     def _validate(self, value: Any, schema: Mapping[str, Any], path: tuple[Union[str, int], ...]) -> None:
-        schema_type = schema.get("type")
-        if schema_type is not None:
+        if "type" in schema:
+            schema_type = schema["type"]
             accepted = schema_type if isinstance(schema_type, list) else [schema_type]
             if not any(self._matches_type(value, kind) for kind in accepted):
                 raise ValidationError(f"expected {' or '.join(accepted)}", path=path, keyword="type")

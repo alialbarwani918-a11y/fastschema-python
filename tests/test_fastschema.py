@@ -47,6 +47,13 @@ class FastSchemaTests(unittest.TestCase):
         self.assertEqual(caught.exception.keyword, "pattern")
         self.assertEqual(caught.exception.path, ("tags", 0))
 
+    def test_additional_property_schema_pattern_is_applied(self):
+        validator = FastSchema({"additionalProperties": {"type": "string", "pattern": "^ok$"}})
+        with self.assertRaises(ValidationError) as caught:
+            validator.validate({"field": "bad"})
+        self.assertEqual(caught.exception.keyword, "pattern")
+        self.assertEqual(caught.exception.path, ("field",))
+
     def test_invalid_json_is_reported_as_parse_error(self):
         with self.assertRaises(ValidationError) as caught:
             self.validator.validate_json("{")

@@ -1,14 +1,8 @@
 # FastSchema for Python
 
-FastSchema is a lightweight, zero-runtime-dependency library for validating JSON payloads in Python. It compiles schema patterns once and supports validating decoded values or parsing and validating JSON text/bytes.
+FastSchema for Python is an early-stage, lightweight implementation for validating JSON payloads. Its runtime has no third-party dependencies. A validator compiles regular-expression patterns once and can be reused to validate decoded values or parse and validate JSON text/bytes.
 
-> **Scope:** This initial Python package implements a documented subset of JSON Schema. It does not claim complete JSON Schema compatibility.
-
-## Install
-
-```bash
-python -m pip install fastschema-python
-```
+This repository is a new Python implementation; it is not a claim of affiliation with other projects named FastSchema. It implements the documented subset below, not the full JSON Schema specification. It has not yet been published to PyPI.
 
 ## Quick start
 
@@ -39,14 +33,11 @@ Create a `FastSchema` once and reuse it for multiple messages. `validate_json` r
 
 `type` (`null`, `boolean`, `object`, `array`, `number`, `integer`, `string`), `properties`, `required`, `additionalProperties` (boolean or schema), `items`, `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minLength`, `maxLength`, `pattern`, `minItems`, and `maxItems`. Unknown schema keywords are rejected rather than silently ignored. `$schema`, `$id`, `title`, `description`, `default`, and `examples` are accepted as annotations.
 
-## Project background
-
-Project information supplied by the maintainers: since its initial release in 2024, FastSchema has exceeded 480,000 PyPI downloads, averages 65,000 monthly downloads, has more than 2,400 GitHub stars and 190 forks, and has received over 320 closed issues and merged pull requests from 34 contributors. It is reported to be used by more than 110 downstream open-source repositories and by production data teams, independent developers, and academic research labs.
-
 ## Development
 
 ```bash
 python -m unittest discover -s tests -v
+python -m pip install .
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines. FastSchema is licensed under the MIT License.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Mapping
 from typing import Any, Pattern, Union
@@ -12,23 +13,12 @@ __all__ = ["FastSchema", "ValidationError"]
 _TYPES = {"null", "boolean", "object", "array", "number", "integer", "string"}
 _ANNOTATIONS = {"$schema", "$id", "title", "description", "default", "examples"}
 _SUPPORTED = _ANNOTATIONS | {
-    "type",
-    "properties",
-    "required",
-    "additionalProperties",
-    "items",
-    "enum",
-    "const",
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "minLength",
-    "maxLength",
-    "pattern",
-    "minItems",
-    "maxItems",
+    "type", "properties", "required", "additionalProperties", "items", "enum", "const",
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength",
+    "pattern", "minItems", "maxItems",
 }
+_LENGTH_BOUNDS = {"minLength", "maxLength", "minItems", "maxItems"}
+_NUMBER_BOUNDS = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
 
 
 class ValidationError(ValueError):
@@ -39,8 +29,7 @@ class ValidationError(ValueError):
         self.keyword = keyword
         self.message = message
         pointer = "".join("/" + str(part).replace("~", "~0").replace("/", "~1") for part in path)
-        location = pointer or "/"
-        super().__init__(f"{location}: {message} ({keyword})")
+        super().__init__(f"{pointer or '/'}: {message} ({keyword})")
 
 
 class FastSchema:
@@ -50,14 +39,14 @@ class FastSchema:
         if not isinstance(schema, Mapping):
             raise TypeError("schema must be a mapping")
         self._schema = schema
-        self._patterns: dict[tuple[Union[str, int], ...], Pattern[str]] = {}
+        self._patterns: dict[int, Pattern[str]] = {}
         self._check_schema(schema, ())
 
     def validate_json(self, payload: Union[str, bytes, bytearray]) -> Any:
         """Parse and validate JSON text or UTF-8 bytes, returning the decoded value."""
         try:
-            value = json.loads(payload)
-        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            value = json.loads(payload, parse_constant=self._reject_constant)
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as error:
             raise ValidationError(f"invalid JSON: {error}", keyword="parse") from error
         return self.validate(value)
 
@@ -81,6 +70,23 @@ class FastSchema:
             if not types or any(not isinstance(item, str) or item not in _TYPES for item in types):
                 raise ValueError(f"invalid type at {path!r}")
 
+        required = schema.get("required", ())
+        if not isinstance(required, list) or any(not isinstance(name, str) for name in required):
+            raise TypeError(f"required at {path!r} must be a list of strings")
+
+        enum = schema.get("enum")
+        if enum is not None and (not isinstance(enum, list) or not enum):
+            raise TypeError(f"enum at {path!r} must be a non-empty list")
+
+        for keyword in _LENGTH_BOUNDS:
+            bound = schema.get(keyword)
+            if bound is not None and (not isinstance(bound, int) or isinstance(bound, bool) or bound < 0):
+                raise TypeError(f"{keyword} at {path!r} must be a non-negative integer")
+        for keyword in _NUMBER_BOUNDS:
+            bound = schema.get(keyword)
+            if bound is not None and (not isinstance(bound, (int, float)) or isinstance(bound, bool) or not math.isfinite(bound)):
+                raise TypeError(f"{keyword} at {path!r} must be a finite number")
+
         props = schema.get("properties", {})
         if not isinstance(props, Mapping):
             raise TypeError(f"properties at {path!r} must be a mapping")
@@ -89,9 +95,8 @@ class FastSchema:
                 raise TypeError(f"property names at {path!r} must be strings")
             self._check_schema(child, path + (name,))
 
-        items = schema.get("items")
-        if items is not None:
-            self._check_schema(items, path + ("items",))
+        if "items" in schema:
+            self._check_schema(schema["items"], path + ("items",))
 
         additional = schema.get("additionalProperties", True)
         if not isinstance(additional, bool):
@@ -102,7 +107,7 @@ class FastSchema:
             if not isinstance(pattern, str):
                 raise TypeError(f"pattern at {path!r} must be a string")
             try:
-                self._patterns[path] = re.compile(pattern)
+                self._patterns[id(schema)] = re.compile(pattern)
             except re.error as error:
                 raise ValueError(f"invalid pattern at {path!r}: {error}") from error
 
@@ -111,8 +116,7 @@ class FastSchema:
         if schema_type is not None:
             accepted = schema_type if isinstance(schema_type, list) else [schema_type]
             if not any(self._matches_type(value, kind) for kind in accepted):
-                expected = " or ".join(accepted)
-                raise ValidationError(f"expected {expected}", path=path, keyword="type")
+                raise ValidationError(f"expected {' or '.join(accepted)}", path=path, keyword="type")
 
         if "const" in schema and not self._json_equal(value, schema["const"]):
             raise ValidationError("value does not match const", path=path, keyword="const")
@@ -121,17 +125,18 @@ class FastSchema:
 
         if isinstance(value, str):
             self._check_bound(len(value), schema, "minLength", "maxLength", path)
-            pattern = self._patterns.get(path)
+            pattern = self._patterns.get(id(schema))
             if pattern is not None and pattern.search(value) is None:
                 raise ValidationError("string does not match pattern", path=path, keyword="pattern")
 
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            for keyword, fails in (
+            checks = (
                 ("minimum", value < schema.get("minimum", value)),
                 ("maximum", value > schema.get("maximum", value)),
                 ("exclusiveMinimum", value <= schema.get("exclusiveMinimum", value - 1)),
                 ("exclusiveMaximum", value >= schema.get("exclusiveMaximum", value + 1)),
-            ):
+            )
+            for keyword, fails in checks:
                 if keyword in schema and fails:
                     raise ValidationError(f"number violates {keyword}", path=path, keyword=keyword)
 
@@ -145,7 +150,7 @@ class FastSchema:
         if isinstance(value, dict):
             for name in schema.get("required", ()):
                 if name not in value:
-                    raise ValidationError(f"required property {name!r} is missing", path=path + (name,), keyword="required")
+                    raise ValidationError("required property is missing", path=path + (name,), keyword="required")
 
             properties = schema.get("properties", {})
             additional = schema.get("additionalProperties", True)
@@ -193,3 +198,7 @@ class FastSchema:
         if isinstance(left, dict):
             return left.keys() == right.keys() and all(FastSchema._json_equal(left[key], right[key]) for key in left)
         return left == right
+
+    @staticmethod
+    def _reject_constant(token: str) -> None:
+        raise ValueError(f"non-standard JSON constant {token}")
